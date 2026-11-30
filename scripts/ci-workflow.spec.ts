@@ -2005,7 +2005,7 @@ describe('Weighted approval workflow', () => {
       contains,
       format,
       inputs: {},
-      vars: { DSH_APPROVAL_REVIEW_SCOPE: 'all' },
+      vars: { DSH_APPROVAL_REVIEW_SCOPE: 'all', DSH_ORGANIZATION_POLICY_ENABLED: '1' },
     })
     // issue_comment and workflow_run payloads have no top-level pull_request. The group expression
     // reads its number with GitHub's null-safe access, so the fixtures supply it for the
