@@ -136,6 +136,11 @@ describe('product identifiers', () => {
   })
 
   it.each([
+    'scripts/gen-tool-catalog.ts',
+    'docs/tool-catalog.md',
+    'docs/tool-catalog.zh.md',
+    'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.md',
+    'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.zh.md',
     'apps/web/tests/creator-persona.e2e.ts',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',
@@ -224,6 +229,15 @@ describe('product identifiers', () => {
     const file = 'vendor/loader/src/config/diff.ts'
     const text = "const key = Symbol.for('schemastery')\nconst metadata = { vendor: 'schemastery' }\nimport Schema from 'schemastery'\n"
     const scoped = "const key = Symbol.for('schemastery')\nconst metadata = { vendor: 'schemastery' }\nimport Schema from '@deepseek-ai/schemastery'\n"
+    expectRoundTrip(file, text, scoped, 1)
+  })
+
+  it.each([
+    'apps/web/tests/client-config-sync.e2e.ts',
+    'apps/web/tests/input-plugin-extensions.e2e.ts',
+  ])('keeps a scoped dependency directory leaf while rewriting imports in %s', (file) => {
+    const text = "join(root, 'node_modules', '@deepseek-ai', 'schemastery')\nimport Schema from 'schemastery'\n"
+    const scoped = "join(root, 'node_modules', '@deepseek-ai', 'schemastery')\nimport Schema from '@deepseek-ai/schemastery'\n"
     expectRoundTrip(file, text, scoped, 1)
   })
 

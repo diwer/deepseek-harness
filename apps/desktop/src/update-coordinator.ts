@@ -9,7 +9,7 @@ import type { DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.ts'
-import type { DesktopUpdateChannel } from './update-channel.ts'
+import type { DesktopOfficialUpdateTracking, DesktopUpdateChannel } from './update-channel.ts'
 import type { DesktopUpdateConfigVersion } from './update-settings.ts'
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
@@ -27,6 +27,7 @@ export class DesktopUpdateCoordinator {
   private switchTail: Promise<void> = Promise.resolve()
   private cancellation: UpdateCheckResult['cancellationToken']
   private configurationError: 'startup' | 'cleanup' | undefined
+  private readonly unavailable: boolean
   private checkOperation: Promise<DesktopUpdateState> | undefined
   private downloadOperation: Promise<DesktopUpdateState> | undefined
   private installOperation: Promise<DesktopUpdateState> | undefined
@@ -59,12 +60,13 @@ export class DesktopUpdateCoordinator {
    * @param channel - Initial runtime channel; omitted test/local callers retain nightly.
    * @param discard - Clears settled library targets and platform resources before another channel is used.
    * @param feedState - Samples current settings config generation, unlock status, and bundled dsh version for feed headers.
+   * @param officialTracking - Custom-build comparison metadata; downloads and installation remain forbidden.
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
     private readonly beforeRestart: () => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
-    private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
+    enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
     private readonly downloadResult?: (success: boolean, reason?: string) => void,
     private channel: DesktopUpdateChannel = 'nightly',
@@ -74,7 +76,10 @@ export class DesktopUpdateCoordinator {
       readonly unlocked: boolean
       readonly bundledDshVersion?: string
     },
+    private readonly officialTracking?: DesktopOfficialUpdateTracking,
   ) {
+    this.current = { phase: officialTracking !== undefined || enabled() ? 'idle' : 'unavailable' }
+    this.unavailable = officialTracking === undefined && !enabled()
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
       // Real-Electron qualification exercises the pinned dependency integration.
@@ -98,6 +103,7 @@ export class DesktopUpdateCoordinator {
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
     selectUpdateChannel(this.updater, channel)
+    if (officialTracking !== undefined) this.updater.setFeedURL({ provider: 'generic', url: officialTracking.feedUrl, channel })
     this.updater.on('download-progress', this.onProgress)
     this.updater.on('update-downloaded', this.onDownloaded)
     this.updater.on('error', this.onError)
@@ -172,11 +178,12 @@ export class DesktopUpdateCoordinator {
   /**
    * Check metadata without downloading, joining any current check.
    * @param manual - Whether a failed check must remain visible in the status indicator.
-   * @returns The check result, including a silent automatic failure when applicable.
+   * @returns The check result, an unavailable source, or a silent automatic failure.
+   * Packages without an update source never query the feed or publish retry failures.
    */
   async check(manual = false): Promise<DesktopUpdateState> {
     this.assertLive()
-    if (this.configurationError !== undefined || this.switching > 0
+    if (this.unavailable || this.configurationError !== undefined || this.switching > 0
       || this.downloadOperation !== undefined || this.installOperation !== undefined || this.downloaded) return this.current
     if (!manual && this.current.phase === 'error' && this.current.failedOperation === 'download') return this.current
     this.checkOperation ??= Promise.resolve().then(() => this.doCheck())
@@ -190,9 +197,11 @@ export class DesktopUpdateCoordinator {
    * @param version - Version shown in the user's download confirmation.
    * @param revision - Revision captured by the download confirmation; omitted uses the current target.
    * @returns Download readiness or failure, without authorizing installation.
+   * @throws Custom builds reject the request before downloading any artifact.
    */
   async download(version: string, revision = this.generation): Promise<DesktopUpdateState> {
     this.assertLive()
+    if (this.officialTracking !== undefined) throw new Error('desktop update: custom builds require repository adaptation; download refused')
     if (revision !== this.generation || this.configurationError !== undefined || this.switching > 0) return this.current
     if (this.downloaded || this.installOperation !== undefined) return this.current
     const generation = this.generation
@@ -225,9 +234,11 @@ export class DesktopUpdateCoordinator {
    * @param version - Exact version displayed in the confirmation, never a renderer-selected URL.
    * @param revision - Revision captured when the confirmation began; omitted uses the current target.
    * @returns Installation handoff or a recoverable preparation error.
+   * @throws Custom builds reject the request before task teardown or installation.
    */
   async install(version: string, revision = this.generation): Promise<DesktopUpdateState> {
     this.assertLive()
+    if (this.officialTracking !== undefined) throw new Error('desktop update: custom builds require repository adaptation; installation refused')
     if (revision !== this.generation) return this.current
     if (this.configurationError !== undefined || this.switching > 0) throw new Error('desktop update: channel selection is not ready')
     if (!this.downloaded || this.downloadOperation !== undefined || version !== this.candidate) throw new Error('desktop update: confirmed target is not ready')
@@ -291,13 +302,16 @@ export class DesktopUpdateCoordinator {
     const generation = this.generation
     try {
       this.assertLive()
-      if (!this.enabled()) throw new Error('desktop update: this application has no packaged update source')
       const result = await this.updater.checkForUpdates()
       if (generation !== this.generation || this.disposed) return this.current
       if (result === null) throw new Error('desktop update: no check result was returned')
       this.cancellation = result.cancellationToken
       const version = result.updateInfo.version
       if (valid(version) === null) throw new Error('desktop update: feed version is invalid')
+      if (this.officialTracking !== undefined) {
+        this.release = { kind: 'none' }
+        return this.setState({ phase: gt(version, this.officialTracking.upstreamVersion) ? 'adaptation-required' : 'idle', version })
+      }
       this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
         ? { kind: 'checked', version } : { kind: 'none' }
       return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })

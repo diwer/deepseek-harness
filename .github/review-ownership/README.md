@@ -2,6 +2,8 @@
 
 ## Summary
 
+The workflow and review-event recorder run only with `DSH_ORGANIZATION_POLICY_ENABLED=1`; code-quality checks run independently. Configure this repository’s approval policy and App before opting in. See [CI configuration](../../docs/development.md#ci-gates).
+
 Two approval publishers are configured during a staged rollout. The legacy [`weighted-approval` workflow](../workflows/weighted-approval.yml) publishes the required `weighted approval` commit status and its `weighted approval decision` check run at their existing paths. The active ruleset `20925054` requires one approving review and that status. The pilot [`weighted-approval-machine` workflow](../workflows/weighted-approval-machine.yml) publishes the same decision as a status comment authored by `github-actions[bot]` and an approving review from the machine account `deepseek-ai-harness`, and publishes only when the `DSH_APPROVAL_REVIEW_SCOPE` repository variable selects it. Its job token has `contents: read`, `pull-requests: read`, and `issues: write`; the approving review uses the machine account’s PAT from the `weighted-approval` deployment environment. The machine review counts toward the one-approval requirement, but the required status still blocks a pull request below the weighted threshold; ruleset `27532727` stays disabled. Reviewers are chosen manually; an eligible delegation command requests review from its recipient.
 
 ## Table of Contents

@@ -1,3 +1,4 @@
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { externalTestParent } from '../../../subagent/subagent/tests/external-activation-helpers.ts'
@@ -81,6 +82,12 @@ class RecordingAdapter extends LlmAdapter {
 
   async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
+    if (options.temperature !== undefined) {
+      throw LlmError.fromFailure({
+        message: 'The subscription route cannot honor GenerateOptions.temperature; remove that setting.',
+        code: 'UNSUPPORTED_CAPABILITY',
+      })
+    }
     const response = this.script.shift()
     if (response === undefined) throw new Error('review adapter script exhausted')
     if (typeof response === 'function') {
@@ -415,10 +422,10 @@ describe('native review request', () => {
       provider: 'review',
       model: 'same-model',
       system: EXPECTED_REVIEW_POLICY,
-      temperature: 0,
       sessionId: session.id,
       purpose: 'auto-review',
     })
+    expect(request).not.toHaveProperty('temperature')
     expect(request.maxTokens).toBeUndefined()
     expect(request.tools).toBeUndefined()
     for (const message of request.messages) {
@@ -1133,6 +1140,9 @@ describe('native review request', () => {
         ...decisionChunks('{"risk":"low","decision":"allow"}'),
         { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } },
       ],
+      async function* () {
+        throw LlmError.fromFailure({ message: 'review route unavailable', code: 'UNSUPPORTED_CAPABILITY' })
+      },
     ]
     const { ctx, adapter } = await harness(invalidResponses)
     const probe = registerProbe(ctx)
@@ -1165,6 +1175,7 @@ describe('native review request', () => {
     expect(messages[1]).toBe(`${prefix}auto-review: reviewer output must be one JSON object`)
     expect(messages[12]).toBe(`${prefix}auto-review: reviewer output repeats a JSON member`)
     expect(messages[19]).toBe(`${prefix}auto-review: reviewer ended with max-tokens`)
+    expect(messages.at(-1)).toBe(`${prefix}auto-review: reviewer ended with error UNSUPPORTED_CAPABILITY: review route unavailable`)
     for (const message of messages) expect(message.startsWith(prefix)).toBe(true)
     expect(probe.runs()).toBe(0)
     expect(adapter.requests).toHaveLength(cases.length)
