@@ -712,6 +712,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                         open={providerSearchOpen && mode === 'catalog' && !catalogBusy}
                         portal
                         minWidthFromAnchor
+                        maxVisibleRows={8}
                         autoFocus={providerQuery === undefined}
                         className={styles['providerSearch']}
                         selectedId={draft.target.provider}
