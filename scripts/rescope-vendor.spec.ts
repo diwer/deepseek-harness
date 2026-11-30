@@ -137,6 +137,11 @@ describe('product identifiers', () => {
   })
 
   it.each([
+    'scripts/gen-tool-catalog.ts',
+    'docs/tool-catalog.md',
+    'docs/tool-catalog.zh.md',
+    'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.md',
+    'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.zh.md',
     'apps/web/tests/creator-persona.e2e.ts',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',

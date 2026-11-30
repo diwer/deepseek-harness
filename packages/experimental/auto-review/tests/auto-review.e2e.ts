@@ -1,3 +1,4 @@
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { randomUUID } from 'node:crypto'
 import { provideWorkingDirectoryFixture, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -176,6 +177,9 @@ function orchestrate(ctx: Context, real: boolean) {
   })
   ctx.on('llm/stream', (options, next) => {
     if (options.system?.startsWith('REVIEW_POLICY\n') === true) {
+      if (options.temperature !== undefined) {
+        throw LlmError.fromFailure({ message: 'Review route does not support temperature', code: 'UNSUPPORTED_CAPABILITY' })
+      }
       expect(options.messages[0]).not.toHaveProperty('source')
       expect(options.messages[0]).not.toHaveProperty('id')
       if (expected === undefined || mainAgent === undefined) throw new Error('Unexpected reviewer call outside a case')

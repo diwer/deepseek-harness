@@ -670,7 +670,7 @@ async function readDecision(stream: AsyncIterable<StreamChunk>): Promise<AutoRev
   return parseDecision(final.text)
 }
 
-/** Review one frozen pending action with the fixed policy and current LLM route. */
+/** Review one frozen pending action with the fixed policy, current LLM route, and provider sampling defaults. */
 async function classifyRisk(
   ctx: Context,
   agent: Agent,
@@ -688,7 +688,6 @@ async function classifyRisk(
     model: snapshot.model,
     system: REVIEW_POLICY,
     messages: reviewMessages(snapshot),
-    temperature: 0,
     sessionId: agent.session.id,
     purpose: 'auto-review',
     signal,

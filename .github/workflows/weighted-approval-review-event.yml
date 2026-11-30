@@ -8,13 +8,14 @@ on:
 
 permissions: {}
 
+# Organization policy is optional; code-quality workflows run independently.
 env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   record-review-event:
-    if: github.event.pull_request.state == 'open'
+    if: vars.DSH_ORGANIZATION_POLICY_ENABLED == '1' && github.event.pull_request.state == 'open'
     name: record weighted approval review event
     runs-on: ubuntu-latest
     timeout-minutes: 2

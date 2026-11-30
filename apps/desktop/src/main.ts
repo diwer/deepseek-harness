@@ -41,6 +41,7 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
+import { desktopOfficialUpdateTracking } from './update-channel.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
 import { DesktopCommandManager } from './command-management.ts'
@@ -729,6 +730,7 @@ async function main(): Promise<void> {
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const defaultChannel = typeof manifest === 'object' && manifest !== null
     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+  const officialTracking = desktopOfficialUpdateTracking(manifest, process.platform, process.arch)
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
   const initialChannel = await channelSettings.load()
   let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
@@ -802,8 +804,10 @@ async function main(): Promise<void> {
     updateChannel,
     undefined,
     () => ({ configVersion, unlocked: channelState?.unlocked ?? false, bundledDshVersion: readBundledDshVersion() }),
+    officialTracking,
   )
 
+  updateState = updates.state
   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
   const publishChannel = (state: DesktopChannelState): DesktopChannelState => {
     channelState = state
@@ -1128,12 +1132,23 @@ async function main(): Promise<void> {
       try {
         let state = updates.state
         const revision = updates.revision
+        if (state.phase === 'unavailable') {
+          if (!joinedPolicyAuthentication) {
+            void checkPolicyManually('deferred').catch((error: unknown) => { console.error(error) })
+          }
+          await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+            message: locale.messages.updateUnavailable,
+            detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: app.getVersion() }) })
+          return
+        }
         if (manual || state.phase === 'idle' || (state.phase === 'error' && state.failedOperation === 'check')) {
           controller = new AbortController()
           ordinaryDialogs.add(controller)
           const parent = currentDialogWindow()
           progress = parent === undefined ? Promise.resolve() : updateDialog.show(parent, { type: 'info', title: locale.messages.updateCheckTitle,
-            message: locale.messages.updateChecking, buttons: [locale.messages.later], cancelId: 0, signal: controller.signal })
+            message: officialTracking === undefined ? locale.messages.updateChecking : locale.messages.updateCustomBuild,
+            ...(officialTracking === undefined ? {} : { detail: locale.messages.updateChecking }),
+            buttons: [locale.messages.later], cancelId: 0, signal: controller.signal })
           if (!joinedPolicyAuthentication) {
             void checkPolicyManually('deferred').catch((error: unknown) => { console.error(error) })
           }
@@ -1141,6 +1156,18 @@ async function main(): Promise<void> {
         }
         if (revision !== updates.revision) return
         if (isMandatory()) { mandatoryUI?.focus(); return }
+        if (officialTracking !== undefined) {
+          const detail = state.phase === 'error'
+            ? formatDesktopMessage(locale.messages.updateCurrentDetail, { version: app.getVersion() }) + '\n' + desktopUpdateErrorSummary(state, locale.messages)
+            : formatDesktopMessage(locale.messages.updateOfficialVersions, {
+              installed: app.getVersion(), upstream: officialTracking.upstreamVersion,
+              official: state.version ?? officialTracking.upstreamVersion,
+            }) + '\n' + (state.phase === 'adaptation-required' ? locale.messages.updateOfficialNewer : locale.messages.updateOfficialCurrent)
+          await ordinaryMessageBox({ type: state.phase === 'error' ? 'warning' : 'info', title: locale.messages.updateCheckTitle,
+            message: locale.messages.updateCustomBuild, detail,
+            ...(state.phase === 'error' ? { technicalDetails: state.message ?? '' } : {}) })
+          return
+        }
         if (state.phase === 'error' && state.failedOperation === 'check') { await showUpdateFailure(state); return }
         if (state.phase === 'idle') {
           await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,

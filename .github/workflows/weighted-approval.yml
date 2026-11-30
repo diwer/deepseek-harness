@@ -25,6 +25,7 @@ concurrency:
     github.event.workflow_run.display_title) }}
   cancel-in-progress: false
 
+# Organization policy is optional; code-quality workflows run independently.
 env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
@@ -32,6 +33,7 @@ env:
 jobs:
   reconcile-delegations:
     if: >-
+      vars.DSH_ORGANIZATION_POLICY_ENABLED == '1' &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
